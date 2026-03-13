@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Yu-Gi-Oh! 3D Double Sided Summon</title>
+    <!-- MediaPipe Solutions -->
+      <link rel="icon" href="https://sm.ign.com/ign_latam/screenshot/default/screen-shot-2022-05-18-at-92026-pm_h2t7.png">
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background-color: #000;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+
+        #video-container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            overflow: hidden;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            perspective: 1200px;
+        }
+
+        video {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transform: scaleX(-1);
+            z-index: 1;
+        }
+
+        canvas {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transform: scaleX(-1);
+            z-index: 2;
+        }
+
+        /* Contenedores de hologramas con perspectiva */
+        .hologram-container {
+            position: absolute;
+            bottom: 12%;
+            width: 45%;
+            max-width: 350px;
+            height: 500px;
+            z-index: 50;
+            pointer-events: none;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            transition: opacity 0.5s ease;
+            opacity: 0;
+            transform-style: preserve-3d;
+        }
+
+        #blue-eyes-container { left: 5%; }
+        #dark-magician-container { right: 5%; }
+
+        /* Estructura de la carta 3D */
+        .card-3d {
+            width: 100%;
+            height: 100%;
+            position: relative;
+            transform-style: preserve-3d;
+            transition: transform 0.1s linear;
+        }
+
+        .card-face {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            backface-visibility: hidden; /* Oculta la cara trasera cuando está de espaldas */
+            object-fit: contain;
+            filter: drop-shadow(0 0 15px rgba(255, 215, 0, 0.5));
+        }
+
+        .card-front {
+            z-index: 2;
+            transform: rotateY(0deg);
+        }
+
+        .card-back {
+            transform: rotateY(180deg);
+        }
+
+        /* Animaciones */
+        .summoned {
+            opacity: 1;
+        }
+
+        .summoned .card-3d {
+            animation: spin3D 8s linear infinite, float 3s ease-in-out infinite;
+        }
+
+        /* Cruce: Giro más agresivo */
+        .cross-active .card-3d {
+            animation: spinFast 2s linear infinite, float 1.5s ease-in-out infinite !important;
+            filter: brightness(1.3) contrast(1.1);
+        }
+
+        @keyframes spin3D {
+            0% { transform: rotateY(0deg); }
+            100% { transform: rotateY(360deg); }
+        }
+
+        @keyframes spinFast {
+            0% { transform: scale(1.2) rotateY(0deg) translateY(-40px); }
+            100% { transform: scale(1.2) rotateY(360deg) translateY(-40px); }
+        }
+
+        @keyframes float {
+            0%, 100% { top: 0px; }
+            50% { top: -40px; }
+        }
+
+        #fusion-text {
+            position: fixed;
+            top: 30%;
+            left: 50%;
+            transform: translate(-50%, -50%) scale(0);
+            z-index: 110;
+            color: #fff;
+            font-size: 4rem;
+            font-weight: 900;
+            text-shadow: 0 0 20px #fbbf24, 0 0 40px #fbbf24;
+            pointer-events: none;
+            transition: transform 0.4s cubic-bezier(0.68, -0.55, 0.265, 1.55);
+            text-align: center;
+        }
+
+        .show-text { transform: translate(-50%, -50%) scale(1) !important; }
+
+        #loading-screen {
+            position: fixed;
+            inset: 0;
+            background: #000;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            color: white;
+            z-index: 200;
+        }
+
+        .loader {
+            width: 60px;
+            height: 60px;
+            border: 4px solid #333;
+            border-top-color: #fbbf24;
+            border-radius: 50%;
+            animation: rotate 1s linear infinite;
+        }
+
+        @keyframes rotate { to { transform: rotate(360deg); } }
+    </style>
+</head>
+<body>
+
+    <div id="loading-screen">
+        <div class="loader mb-4"></div>
+        <p class="text-lg font-bold tracking-widest uppercase">Cargando Deck...</p>
+    </div>
+
+    <div id="fusion-text">¡DUELO DOBLE!</div>
+
+    <div id="video-container">
+        <video id="input-video" playsinline></video>
+        <canvas id="output-canvas"></canvas>
+
+        <!-- Contenedor Dragón Blanco -->
+        <div id="blue-eyes-container" class="hologram-container">
+            <div class="card-3d">
+                <img src="dragobn.jpg" class="card-face card-front" alt="Blue Eyes Front">
+                <!-- REVERSO AÑADIDO -->
+                <img src="atras.jpg" class="card-face card-back" alt="Card Back">
+            </div>
+        </div>
+        
+        <!-- Contenedor Mago Oscuro -->
+        <div id="dark-magician-container" class="hologram-container">
+            <div class="card-3d">
+                <img src="mago oscuro.jpg" class="card-face card-front" alt="Dark Magician Front">
+                <!-- REVERSO AÑADIDO -->
+                <img src="atras.jpg" class="card-face card-back" alt="Card Back">
+            </div>
+        </div>
+    </div>
+
+    <script type="module">
+        const videoElement = document.getElementById('input-video');
+        const canvasElement = document.getElementById('output-canvas');
+        const canvasCtx = canvasElement.getContext('2d');
+        const loadingScreen = document.getElementById('loading-screen');
+        const fusionText = document.getElementById('fusion-text');
+        
+        const blueEyesCont = document.getElementById('blue-eyes-container');
+        const darkMagicianCont = document.getElementById('dark-magician-container');
+
+        function onResults(results) {
+            if (canvasElement.width !== videoElement.videoWidth) {
+                canvasElement.width = videoElement.videoWidth;
+                canvasElement.height = videoElement.videoHeight;
+            }
+
+            canvasCtx.save();
+            canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+            
+            let detectedHands = [];
+
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                results.multiHandLandmarks.forEach((landmarks) => {
+                    const wristX = landmarks[0].x; 
+                    detectedHands.push({ x: wristX });
+
+                    // Esqueleto visual
+                    drawConnectors(canvasCtx, landmarks, HAND_CONNECTIONS, {color: '#fbbf24', lineWidth: 3});
+                    drawLandmarks(canvasCtx, landmarks, {color: '#ffffff', lineWidth: 1, radius: 2});
+                });
+            }
+
+            let showBlue = false;
+            let showDark = false;
+            let isCrossed = false;
+
+            const sorted = detectedHands.sort((a, b) => a.x - b.x);
+
+            if (sorted.length === 1) {
+                if (sorted[0].x < 0.5) showBlue = true;
+                else showDark = true;
+            } 
+            else if (sorted.length >= 2) {
+                showBlue = true;
+                showDark = true;
+                const distance = Math.abs(sorted[0].x - sorted[1].x);
+                if (distance < 0.2) {
+                    isCrossed = true;
+                }
+            }
+
+            // Aplicar estados
+            updateUI(blueEyesCont, showBlue, isCrossed);
+            updateUI(darkMagicianCont, showDark, isCrossed);
+
+            if (isCrossed) fusionText.classList.add('show-text');
+            else fusionText.classList.remove('show-text');
+
+            canvasCtx.restore();
+        }
+
+        function updateUI(container, active, crossed) {
+            if (active) {
+                container.classList.add('summoned');
+                if (crossed) container.classList.add('cross-active');
+                else container.classList.remove('cross-active');
+            } else {
+                container.classList.remove('summoned', 'cross-active');
+            }
+        }
+
+        const hands = new Hands({
+            locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+        });
+
+        hands.setOptions({
+            maxNumHands: 2,
+            modelComplexity: 1,
+            minDetectionConfidence: 0.5,
+            minTrackingConfidence: 0.5
+        });
+
+        hands.onResults(onResults);
+
+        async function start() {
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({
+                    video: { facingMode: "user", width: 1280, height: 720 }
+                });
+                videoElement.srcObject = stream;
+                videoElement.onloadedmetadata = () => {
+                    videoElement.play();
+                    loadingScreen.style.display = 'none';
+                    requestAnimationFrame(predict);
+                };
+            } catch (err) {
+                console.error("Cámara error", err);
+            }
+        }
+
+        async function predict() {
+            if (!videoElement.paused) {
+                await hands.send({image: videoElement});
+            }
+            requestAnimationFrame(predict);
+        }
+
+        window.onload = start;
+    </script>
+</body>
+</html>
